@@ -1,6 +1,7 @@
 # Checkmk
 
-A Home Assistant custom integration for monitoring Checkmk hosts and services.
+A Home Assistant custom integration that brings Checkmk host status, service
+status, and performance metrics into your dashboards and automations.
 
 [![HACS Default](https://img.shields.io/badge/HACS-Default-orange.svg?style=flat-square)](https://www.hacs.xyz/)
 [![Open your Home Assistant instance and add this integration repository to HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?category=integration&owner=gbnk0&repository=homeassistant-checkmk)
@@ -10,20 +11,27 @@ A Home Assistant custom integration for monitoring Checkmk hosts and services.
 - Host and service status sensors (OK/WARN/CRIT/UNKNOWN, UP/DOWN/UNREACH).
 - Numeric metric sensors for graphing CPU, RAM, disks, temperatures, network
   traffic and any other performance data exposed by Checkmk.
-- Four-page discovery assistant for hosts, services, and numeric metrics.
+- Guided setup for selecting hosts, services, and numeric metrics.
 - Host, service, and metric filters with case-insensitive wildcards or regular expressions.
-- HTTPS or HTTP, custom port, optional SSL verification.
-- Config flow UI with editable options.
+- HTTPS or HTTP, custom ports, and optional TLS certificate verification.
+
+## Compatibility
+
+- Home Assistant 2025.1 or later.
+- The integration uses [REST API `1.0` on Checkmk 2.4 and `v1` on Checkmk 2.5](https://docs.checkmk.com/latest/en/rest_api.html#versioning).
+  It tries `1.0` if the `v1` version endpoint is missing. Discovery and polling
+  both use the same route, so there is no API version setting to change.
+- Switching API versions keeps your saved filters and entity IDs. Dashboards,
+  automations, and history stay attached to the same entities.
 
 ## Installation
 
-### HACS (recommended)
+### Home Assistant Marketplace or HACS
 
-Checkmk is available in the default HACS integration store. No custom repository is required.
-
-1. Open HACS → Integrations.
-2. Search for **Checkmk**, then select **Download**.
-3. Restart Home Assistant.
+- **Home Assistant 2026.11 or later:** open **Settings → Marketplace**, search
+  for **Checkmk**, and select **Install** to open setup.
+- **Earlier Home Assistant versions:** find **Checkmk** in the default HACS
+  catalogue, select **Download**, and restart Home Assistant.
 
 ### Manual
 
@@ -32,13 +40,12 @@ Checkmk is available in the default HACS integration store. No custom repository
 
 ## Configuration (UI)
 
-Settings → Devices & Services → Add Integration → **Checkmk**.
+Open **Settings → Devices & services → Add integration → Checkmk**.
 
-Required fields:
-- Host (Checkmk server)
-- Site (Checkmk site name)
-- Username
-- Automation secret (API password)
+For `https://monitoring.example.com/cmk/`, enter `monitoring.example.com` as the
+host, `cmk` as the site, and HTTPS with port `443`. Use a Checkmk automation
+user and its automation secret. The account needs permission to list configured
+hosts and read live host and service data.
 
 The setup then connects to Checkmk and walks through four short pages:
 
@@ -47,37 +54,31 @@ The setup then connects to Checkmk and walks through four short pages:
 3. Services found on the selected hosts
 4. Numeric metrics found on the selected services
 
-Optional fields:
-- Protocol (`http` or `https`)
-- Port
-- Verify SSL (disable for self-signed certs)
-- Host include/exclude patterns
-- Service include/exclude patterns
-- Metric include/exclude patterns
-
-Patterns can complement the exact selections. They are separated by spaces,
-commas, or lines and are case-insensitive:
+Select items directly or add case-insensitive include patterns. Separate
+patterns with spaces, commas, or new lines:
 
 - Wildcard: `my-server*`, `CPU*`, or `Filesystem*`
 - Regular expression: `re:^my-server-[0-9]+$` or `re:^(CPU|Memory)$`
 
-Exclusions always take priority. To change an existing installation, open
-**Settings → Devices & services → Checkmk → Configure**. This
-reloads discovery and lets you change the connection, hosts, services, metrics,
-wildcards and regular expressions. Saving reloads the integration automatically.
+You can match a metric by name or by `service::metric`. Exclusions take
+priority over both explicit selections and include patterns. To edit an existing
+installation, open **Settings → Devices & services → Checkmk → Configure**.
+The wizard refreshes the available hosts, services, and metrics after you submit
+the connection settings. Saving reloads the integration automatically.
 
 ## Entities
 
 The integration creates:
+
 - One sensor per host
 - One status sensor per service
 - One numeric sensor per Checkmk performance metric
 
-Numeric metric sensors use Home Assistant's `measurement` state class so they
-are recorded and graphable. Units such as `%`, bytes, seconds, watts and °C are
-mapped to the corresponding Home Assistant device class. Checkmk warning,
-critical, minimum and maximum values are exposed as entity attributes when
-available.
+Numeric sensors use Home Assistant's `measurement` state class, so you can
+graph them on a dashboard. Recognized units such as bytes, seconds, watts, and
+degrees Celsius are mapped to the corresponding Home Assistant device class.
+Checkmk warning, critical, minimum and maximum values appear as attributes
+when available.
 
 Metrics named `power_w` are recognized as power measurements in watts even when
 Checkmk omits the unit from its performance data. Select their services and
@@ -85,10 +86,15 @@ metrics in the configuration assistant to import them.
 
 ## Troubleshooting
 
-- 401/403: verify username and automation secret in Checkmk.
-- SSL errors: disable Verify SSL or fix the certificate chain.
-- Missing services: check your include/exclude patterns.
-- Enable debug logs:
+- **HTTP 401 or 403:** verify the automation username, secret, and permissions.
+- **Connection errors:** check the host, site, protocol, and port from your Home
+  Assistant host.
+- **Certificate errors:** with **Verify SSL** enabled, Home Assistant must
+  trust the certificate's issuing CA. Prefer a trusted certificate. Only turn
+  verification off for a known server on a trusted network.
+- **Missing metrics:** confirm that the service exposes performance data in
+  Checkmk and that your host, service, and metric filters include it.
+- **API version:** enable debug logging to see the selected route.
 
 ```yaml
 logger:
@@ -97,13 +103,15 @@ logger:
     custom_components.homeassistant_checkmk: debug
 ```
 
-## HACS
-
-This integration is available from the default HACS repository.
-
 ## Releases and versions
 
 Stable versions are published as GitHub Releases from semantic Git tags named
 `vMAJOR.MINOR.PATCH` (for example, `v0.2.0`). The integration manifest uses the
-same version without the leading `v`. HACS installs and upgrades from the latest
-GitHub Release rather than directly from the default branch.
+same version without the leading `v`. Install and update from a published
+release through the Marketplace or HACS.
+
+## Running the tests
+
+From the repository root, run `python -m pip install aiohttp`, then
+`python -m unittest discover -s tests -v`. The tests use a local HTTP server;
+no Checkmk credentials are needed.

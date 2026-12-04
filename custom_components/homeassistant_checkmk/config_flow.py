@@ -3,25 +3,31 @@
 from __future__ import annotations
 
 import logging
+from http import HTTPStatus
 from typing import Any
 
 import aiohttp
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import selector
 
+from .api import CheckmkApiError, CheckmkClient, field_value
 from .const import (
     CONF_HOST_EXCLUDE,
     CONF_HOST_INCLUDE,
     CONF_METRIC_EXCLUDE,
     CONF_METRIC_INCLUDE,
+    CONF_PORT,
+    CONF_PROTOCOL,
     CONF_SELECTED_HOSTS,
     CONF_SELECTED_METRICS,
     CONF_SELECTED_SERVICES,
     CONF_SERVICE_EXCLUDE,
     CONF_SERVICE_FILTER,
     CONF_SERVICE_INCLUDE,
+    CONF_SITE,
     CONF_VERIFY_SSL,
     DOMAIN,
 )
@@ -35,10 +41,6 @@ from .utils import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-
-CONF_SITE = "site"
-CONF_PROTOCOL = "protocol"
-CONF_PORT = "port"
 
 
 def _text_selector():
@@ -159,83 +161,33 @@ def _metric_schema(metrics: list[str], defaults: dict[str, Any]) -> vol.Schema:
     )
 
 
-def _service_value(service: dict[str, Any], key: str):
-    value = service.get(key)
-    extensions = service.get("extensions")
-    if value is None and isinstance(extensions, dict):
-        value = extensions.get(key)
-    return value
-
-
 async def _async_discover(
-    config: dict[str, Any],
+    client: CheckmkClient,
 ) -> tuple[list[str], list[tuple[str, str, tuple[str, ...]]]]:
     """Validate credentials and return hosts, services, and metric names."""
-    protocol = config.get(CONF_PROTOCOL, "https")
-    host = config[CONF_HOST]
-    port = config.get(CONF_PORT, 443 if protocol == "https" else 80)
-    site = config[CONF_SITE]
-    base_url = f"{protocol}://{host}:{port}/{site}/check_mk/api/1.0"
-    headers = {
-        "Authorization": (f"Bearer {config[CONF_USERNAME]} {config[CONF_PASSWORD]}"),
-        "Accept": "application/json",
-    }
-    ssl_context = config.get(CONF_VERIFY_SSL, False) if protocol == "https" else False
-    connector = aiohttp.TCPConnector(ssl=ssl_context)
-    async with aiohttp.ClientSession(connector=connector) as session:
-        async with session.get(
-            f"{base_url}/domain-types/host_config/collections/all",
-            headers=headers,
-            timeout=15,
-        ) as response:
-            if response.status in {401, 403}:
-                raise PermissionError
-            response.raise_for_status()
-            host_payload = await response.json()
-
-        async with session.post(
-            f"{base_url}/domain-types/service/collections/all",
-            headers={**headers, "Content-Type": "application/json"},
-            json={
-                "sites": [site],
-                "columns": ["host_name", "description", "perf_data"],
-            },
-            timeout=15,
-        ) as response:
-            if response.status in {401, 403}:
-                raise PermissionError
-            response.raise_for_status()
-            service_payload = await response.json()
-
     hosts = sorted(
         {
-            item.get("id") or item.get("name") or item.get("title")
-            for item in host_payload.get("value", [])
-            if item.get("id") or item.get("name") or item.get("title")
+            name
+            for item in await client.async_get_configured_hosts()
+            if (name := item.get("id") or item.get("name") or item.get("title"))
         },
         key=str.casefold,
     )
-    services = sorted(
-        {
-            (
-                _service_value(item, "host_name"),
-                _service_value(item, "description"),
-                tuple(
-                    metric["name"]
-                    for metric in parse_perf_data(
-                        _service_value(item, "perf_data") or "",
-                        _service_value(item, "description"),
-                    )
-                ),
-            )
-            for item in service_payload.get("value", [])
-            if _service_value(item, "host_name") and _service_value(item, "description")
-        },
-        key=lambda item: (item[0].casefold(), item[1].casefold()),
-    )
     if not hosts:
         raise ValueError("No hosts returned by Checkmk")
-    return hosts, services
+
+    services = set()
+    for item in await client.async_get_services():
+        host_name = field_value(item, "host_name")
+        description = field_value(item, "description")
+        if host_name and description:
+            metrics = parse_perf_data(field_value(item, "perf_data") or "", description)
+            services.add(
+                (host_name, description, tuple(metric["name"] for metric in metrics))
+            )
+    return hosts, sorted(
+        services, key=lambda item: (item[0].casefold(), item[1].casefold())
+    )
 
 
 class _DiscoveryFlowMixin:
@@ -253,13 +205,18 @@ class _DiscoveryFlowMixin:
         if user_input is not None:
             self._defaults = {**self._defaults, **user_input}
             try:
-                self._hosts, self._host_services = await _async_discover(user_input)
-            except PermissionError:
-                errors["base"] = "invalid_auth"
+                client = CheckmkClient(async_get_clientsession(self.hass), user_input)
+                self._hosts, self._host_services = await _async_discover(client)
+            except CheckmkApiError as err:
+                if err.status in {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}:
+                    errors["base"] = "invalid_auth"
+                else:
+                    _LOGGER.debug("Checkmk discovery failed: %s", err)
+                    errors["base"] = "cannot_connect"
+            except (aiohttp.ContentTypeError, ValueError, TypeError):
+                errors["base"] = "invalid_response"
             except (aiohttp.ClientError, TimeoutError):
                 errors["base"] = "cannot_connect"
-            except (ValueError, TypeError):
-                errors["base"] = "invalid_response"
             except Exception:  # pragma: no cover - defensive HA boundary
                 _LOGGER.exception("Unexpected Checkmk discovery error")
                 errors["base"] = "unknown"
@@ -400,7 +357,6 @@ class CheckmkOptionsFlowHandler(_DiscoveryFlowMixin, config_entries.OptionsFlow)
 
     def __init__(self, config_entry):
         super().__init__()
-        self._config_entry = config_entry
         self._defaults = dict(config_entry.options or config_entry.data)
 
     async def async_step_init(self, user_input=None):

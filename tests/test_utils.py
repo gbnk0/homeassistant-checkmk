@@ -1,25 +1,16 @@
 """Tests for Checkmk performance data parsing."""
 
 import unittest
-import importlib.util
-from pathlib import Path
 
-_UTILS_PATH = (
-    Path(__file__).parents[1]
-    / "custom_components"
-    / "homeassistant_checkmk"
-    / "utils.py"
+from custom_components.homeassistant_checkmk.utils import (
+    invalid_regex_patterns,
+    match_any,
+    metric_device_class,
+    metric_key,
+    metric_selection_allows,
+    parse_perf_data,
+    selection_allows,
 )
-_SPEC = importlib.util.spec_from_file_location("checkmk_utils", _UTILS_PATH)
-_UTILS = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(_UTILS)
-metric_device_class = _UTILS.metric_device_class
-parse_perf_data = _UTILS.parse_perf_data
-invalid_regex_patterns = _UTILS.invalid_regex_patterns
-match_any = _UTILS.match_any
-selection_allows = _UTILS.selection_allows
-metric_key = _UTILS.metric_key
-metric_selection_allows = _UTILS.metric_selection_allows
 
 
 class ParsePerfDataTest(unittest.TestCase):

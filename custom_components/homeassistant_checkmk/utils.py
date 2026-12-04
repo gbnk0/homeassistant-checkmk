@@ -4,7 +4,6 @@ import fnmatch
 import re
 import shlex
 
-
 _PERF_VALUE_RE = re.compile(
     r"^(?P<value>[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)"
     r"(?P<unit>[%a-zA-Z°/]+)?$"
@@ -152,9 +151,14 @@ def infer_metric_unit(service_name, metric_name):
         return "°C"
     if service == "memory" and metric != "mem_used_percent":
         return "B"
-    if service.startswith("filesystem "):
-        if metric in {"fs_used", "fs_free", "fs_size", "growth", "trend"}:
-            return "MB"
+    if service.startswith("filesystem ") and metric in {
+        "fs_used",
+        "fs_free",
+        "fs_size",
+        "growth",
+        "trend",
+    }:
+        return "MB"
     if metric == "uptime":
         return "s"
     if service.startswith("interface "):
