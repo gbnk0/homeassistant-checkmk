@@ -13,7 +13,7 @@ from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import selector
 
-from .api import CheckmkApiError, CheckmkClient, field_value
+from .api import CheckmkApiError, CheckmkClient, CheckmkResponseError, field_value
 from .const import (
     CONF_HOST_EXCLUDE,
     CONF_HOST_INCLUDE,
@@ -41,6 +41,10 @@ from .utils import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+class NoVisibleHostsError(ValueError):
+    """The automation user cannot see any configured or monitored hosts."""
 
 
 def _text_selector():
@@ -165,23 +169,22 @@ async def _async_discover(
     client: CheckmkClient,
 ) -> tuple[list[str], list[tuple[str, str, tuple[str, ...]]]]:
     """Validate credentials and return hosts, services, and metric names."""
-    hosts = sorted(
-        {
-            name
-            for item in await client.async_get_configured_hosts()
-            if (name := item.get("id") or item.get("name") or item.get("title"))
-        },
-        key=str.casefold,
-    )
+    hosts = await client.async_get_host_names()
     if not hosts:
-        raise ValueError("No hosts returned by Checkmk")
+        raise NoVisibleHostsError
 
     services = set()
     for item in await client.async_get_services():
         host_name = field_value(item, "host_name")
         description = field_value(item, "description")
+        perf_data = field_value(item, "perf_data")
+        if any(
+            value is not None and not isinstance(value, str)
+            for value in (host_name, description, perf_data)
+        ):
+            raise CheckmkResponseError("Invalid field in Checkmk service collection")
         if host_name and description:
-            metrics = parse_perf_data(field_value(item, "perf_data") or "", description)
+            metrics = parse_perf_data(perf_data or "", description)
             services.add(
                 (host_name, description, tuple(metric["name"] for metric in metrics))
             )
@@ -207,12 +210,17 @@ class _DiscoveryFlowMixin:
             try:
                 client = CheckmkClient(async_get_clientsession(self.hass), user_input)
                 self._hosts, self._host_services = await _async_discover(client)
+            except NoVisibleHostsError:
+                errors["base"] = "no_hosts"
             except CheckmkApiError as err:
                 if err.status in {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}:
                     errors["base"] = "invalid_auth"
                 else:
                     _LOGGER.debug("Checkmk discovery failed: %s", err)
                     errors["base"] = "cannot_connect"
+            except CheckmkResponseError as err:
+                _LOGGER.debug("Checkmk discovery failed: %s", err)
+                errors["base"] = "invalid_response"
             except (aiohttp.ContentTypeError, ValueError, TypeError):
                 errors["base"] = "invalid_response"
             except (aiohttp.ClientError, TimeoutError):

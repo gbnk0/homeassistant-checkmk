@@ -122,12 +122,10 @@ async def async_setup_entry(hass, entry, async_add_entities):
     # Include hosts with no matching services when service patterns are unset.
     if not (filter_terms or service_include_terms or service_exclude_terms):
         try:
-            for host in await client.async_get_configured_hosts():
-                host_name = host.get("id") or host.get("name") or host.get("title")
-                if host_name:
-                    _add_host_entity(host_name)
+            for host_name in await client.async_get_host_names():
+                _add_host_entity(host_name)
         except (CheckmkApiError, ClientError, TimeoutError, ValueError) as err:
-            _LOGGER.warning("Unable to list configured Checkmk hosts: %s", err)
+            _LOGGER.warning("Unable to list Checkmk hosts: %s", err)
 
     for (service_host, service_name), service in coordinator.data.items():
         if not _service_allowed(service_name) or not _host_allowed(service_host):
