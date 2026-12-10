@@ -4,7 +4,16 @@ A Home Assistant custom integration that brings Checkmk host status, service
 status, and performance metrics into your dashboards and automations.
 
 [![HACS Default](https://img.shields.io/badge/HACS-Default-orange.svg?style=flat-square)](https://www.hacs.xyz/)
-[![Open your Home Assistant instance and add this integration repository to HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?category=integration&owner=gbnk0&repository=homeassistant-checkmk)
+[![Latest release](https://img.shields.io/github/v/release/gbnk0/homeassistant-checkmk?style=flat-square)](https://github.com/gbnk0/homeassistant-checkmk/releases/latest)
+[![Validate](https://github.com/gbnk0/homeassistant-checkmk/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/gbnk0/homeassistant-checkmk/actions/workflows/validate.yml?query=branch%3Amain)
+[![MIT License](https://img.shields.io/github/license/gbnk0/homeassistant-checkmk?style=flat-square)](LICENSE)
+
+<!-- ha-marketplace:exclude-start -->
+
+[![Open Checkmk in the Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=gbnk0&repository=homeassistant-checkmk&category=integration)
+[![Open Checkmk in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=gbnk0&repository=homeassistant-checkmk&category=integration)
+
+<!-- ha-marketplace:exclude-end -->
 
 ## Features
 
@@ -118,3 +127,8 @@ release through the Marketplace or HACS.
 From the repository root, run `python -m pip install aiohttp`, then
 `python -m unittest discover -s tests -v`. The tests use a local HTTP server;
 no Checkmk credentials are needed.
+
+## Special thanks
+
+- [mattmeiser](https://github.com/mattmeiser) for fixing host sensors that stayed at `unknown` ([#3](https://github.com/gbnk0/homeassistant-checkmk/pull/3)).
+- [craigusus](https://github.com/craigusus) for improving host discovery for read-only accounts and testing it with a Guest account ([#4](https://github.com/gbnk0/homeassistant-checkmk/pull/4)).
