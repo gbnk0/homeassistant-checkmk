@@ -1,17 +1,10 @@
 """Entity classes for Checkmk."""
 
-import logging
-
-from aiohttp import ClientError
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
-from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .api import CheckmkApiError, CheckmkClient, field_value
 from .const import DOMAIN
 from .utils import metric_device_class
-
-_LOGGER = logging.getLogger(__name__)
 
 SERVICE_STATE_MAP = {
     0: "OK",
@@ -113,32 +106,21 @@ class CheckmkMetricSensor(CoordinatorEntity, SensorEntity):
         return service["metrics"].get(self._metric_name)
 
 
-class CheckmkHostSensor(Entity):
-    """Report the most recent Checkmk state of a host."""
+class CheckmkHostSensor(CoordinatorEntity, SensorEntity):
+    """Report one host state from the shared host refresh."""
 
-    def __init__(self, client: CheckmkClient, host_name: str):
-        self._client = client
+    def __init__(self, coordinator, host_name: str):
+        super().__init__(coordinator)
         self._host_name = host_name
-        self._state = None
         self._attr_name = f"Checkmk Host {host_name}"
         self._attr_unique_id = f"checkmk_{host_name}"
         self._attr_device_info = _host_device_info(host_name)
-        self._attr_available = False
 
     @property
-    def state(self):
-        return self._state
+    def native_value(self):
+        states = self.coordinator.data or {}
+        return _map_state(states.get(self._host_name), HOST_STATE_MAP)
 
-    async def async_update(self):
-        try:
-            host = await self._client.async_get_host(self._host_name)
-        except (CheckmkApiError, ClientError, TimeoutError, ValueError) as err:
-            _LOGGER.warning(
-                "Unable to update Checkmk host %s: %s", self._host_name, err
-            )
-            host = None
-
-        self._attr_available = host is not None
-        self._state = (
-            _map_state(field_value(host, "state"), HOST_STATE_MAP) if host else None
-        )
+    @property
+    def available(self):
+        return super().available and self._host_name in (self.coordinator.data or {})

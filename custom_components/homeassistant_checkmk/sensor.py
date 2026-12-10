@@ -13,12 +13,14 @@ from .const import (
     CONF_HOST_INCLUDE,
     CONF_METRIC_EXCLUDE,
     CONF_METRIC_INCLUDE,
+    CONF_POLL_INTERVAL,
     CONF_SELECTED_HOSTS,
     CONF_SELECTED_METRICS,
     CONF_SELECTED_SERVICES,
     CONF_SERVICE_EXCLUDE,
     CONF_SERVICE_FILTER,
     CONF_SERVICE_INCLUDE,
+    DEFAULT_POLL_INTERVAL,
 )
 from .entities import CheckmkHostSensor, CheckmkMetricSensor, CheckmkServiceSensor
 from .utils import (
@@ -32,16 +34,37 @@ from .utils import (
 _LOGGER = logging.getLogger(__name__)
 
 
+class CheckmkHostCoordinator(DataUpdateCoordinator[dict[str, int | str | None]]):
+    """Refresh all monitored host states together."""
+
+    def __init__(self, hass, config_entry, client: CheckmkClient, interval: timedelta):
+        super().__init__(
+            hass,
+            _LOGGER,
+            name="Checkmk hosts",
+            config_entry=config_entry,
+            update_interval=interval,
+            always_update=False,
+        )
+        self._client = client
+
+    async def _async_update_data(self) -> dict[str, int | str | None]:
+        try:
+            return await self._client.async_get_host_states()
+        except (CheckmkApiError, ClientError, TimeoutError, ValueError) as err:
+            raise UpdateFailed(f"Unable to update Checkmk hosts: {err}") from err
+
+
 class CheckmkServiceCoordinator(DataUpdateCoordinator):
     """Fetch all Checkmk service states and metrics in one API request."""
 
-    def __init__(self, hass, config_entry, client: CheckmkClient):
+    def __init__(self, hass, config_entry, client: CheckmkClient, interval: timedelta):
         super().__init__(
             hass,
             _LOGGER,
             name="Checkmk services",
             config_entry=config_entry,
-            update_interval=timedelta(seconds=60),
+            update_interval=interval,
             always_update=False,
         )
         self._client = client
@@ -71,6 +94,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     """Set up sensors using the existing host, service and metric selections."""
     config = entry.options or entry.data
     client = CheckmkClient(async_get_clientsession(hass), config)
+    interval = timedelta(seconds=config.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL))
     filter_terms = split_terms(config.get(CONF_SERVICE_FILTER, ""))
     selected_hosts = set(config.get(CONF_SELECTED_HOSTS, []))
     selected_services = set(config.get(CONF_SELECTED_SERVICES, []))
@@ -82,7 +106,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     metric_include_terms = split_terms(config.get(CONF_METRIC_INCLUDE, ""))
     metric_exclude_terms = split_terms(config.get(CONF_METRIC_EXCLUDE, ""))
     entities = []
-    host_names = set()
+    host_names = {}
 
     def _host_allowed(host_name):
         return selection_allows(
@@ -110,33 +134,40 @@ async def async_setup_entry(hass, entry, async_add_entities):
             metric_exclude_terms,
         )
 
-    def _add_host_entity(host_name):
+    def _include_host(host_name):
         if not _host_allowed(host_name) or host_name in host_names:
             return
-        host_names.add(host_name)
-        entities.append(CheckmkHostSensor(client, host_name))
+        host_names[host_name] = None
 
-    coordinator = CheckmkServiceCoordinator(hass, entry, client)
+    coordinator = CheckmkServiceCoordinator(hass, entry, client, interval)
     await coordinator.async_config_entry_first_refresh()
 
     # Include hosts with no matching services when service patterns are unset.
     if not (filter_terms or service_include_terms or service_exclude_terms):
         try:
             for host_name in await client.async_get_host_names():
-                _add_host_entity(host_name)
+                _include_host(host_name)
         except (CheckmkApiError, ClientError, TimeoutError, ValueError) as err:
             _LOGGER.warning("Unable to list Checkmk hosts: %s", err)
 
     for (service_host, service_name), service in coordinator.data.items():
         if not _service_allowed(service_name) or not _host_allowed(service_host):
             continue
-        _add_host_entity(service_host)
+        _include_host(service_host)
         entities.append(CheckmkServiceSensor(coordinator, service_host, service_name))
         entities.extend(
             CheckmkMetricSensor(coordinator, service_host, service_name, metric)
             for metric in service["metrics"].values()
             if _metric_allowed(service_name, metric["name"])
         )
+    if host_names:
+        host_coordinator = CheckmkHostCoordinator(hass, entry, client, interval)
+        # A host endpoint failure should not prevent service and metric setup.
+        await host_coordinator.async_refresh()
+        entities.extend(
+            CheckmkHostSensor(host_coordinator, name) for name in host_names
+        )
+
     if entities:
         async_add_entities(entities)
     else:

@@ -19,6 +19,7 @@ from .const import (
     CONF_HOST_INCLUDE,
     CONF_METRIC_EXCLUDE,
     CONF_METRIC_INCLUDE,
+    CONF_POLL_INTERVAL,
     CONF_PORT,
     CONF_PROTOCOL,
     CONF_SELECTED_HOSTS,
@@ -29,7 +30,10 @@ from .const import (
     CONF_SERVICE_INCLUDE,
     CONF_SITE,
     CONF_VERIFY_SSL,
+    DEFAULT_POLL_INTERVAL,
     DOMAIN,
+    MAX_POLL_INTERVAL,
+    MIN_POLL_INTERVAL,
 )
 from .utils import (
     invalid_regex_patterns,
@@ -90,6 +94,10 @@ def _connection_schema(defaults: dict[str, Any]) -> vol.Schema:
                 CONF_VERIFY_SSL,
                 default=defaults.get(CONF_VERIFY_SSL, False),
             ): bool,
+            vol.Optional(
+                CONF_POLL_INTERVAL,
+                default=defaults.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL),
+            ): vol.All(int, vol.Range(min=MIN_POLL_INTERVAL, max=MAX_POLL_INTERVAL)),
         }
     )
 

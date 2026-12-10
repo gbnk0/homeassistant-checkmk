@@ -10,7 +10,6 @@ from custom_components.homeassistant_checkmk.api import (
     CheckmkApiError,
     CheckmkClient,
     CheckmkResponseError,
-    field_value,
 )
 
 HOST_CONFIG_PATH = "domain-types/host_config/collections/all"
@@ -29,6 +28,8 @@ class CheckmkClientTest(unittest.IsolatedAsyncioTestCase):
         configured_status=200,
         monitoring_hosts=(),
         monitoring_status=200,
+        host_state_records=None,
+        host_state_status=200,
     ):
         calls = []
 
@@ -58,14 +59,16 @@ class CheckmkClientTest(unittest.IsolatedAsyncioTestCase):
                     return web.json_response(
                         {"value": monitoring_hosts}, status=monitoring_status
                     )
-                body = await request.json()
-                self.assertEqual(body["query"]["right"], "my-server")
-                # Checkmk only sends host attributes listed in the request.
-                fields = {"name": "my-server", "state": 0}
-                extensions = {
-                    key: fields[key] for key in body.get("columns", []) if key in fields
-                }
-                return web.json_response({"value": [{"extensions": extensions}]})
+                self.assertEqual(await request.json(), {"columns": ["name", "state"]})
+                records = (
+                    [
+                        {"extensions": {"name": "my-server", "state": 0}},
+                        {"name": "another-server", "state": 2},
+                    ]
+                    if host_state_records is None
+                    else host_state_records
+                )
+                return web.json_response({"value": records}, status=host_state_status)
             self.assertIn("perf_data", (await request.json())["columns"])
             return web.json_response(
                 {
@@ -102,11 +105,10 @@ class CheckmkClientTest(unittest.IsolatedAsyncioTestCase):
             with self.subTest(software=software, v1_probe_status=probe_status):
                 async with self.server(software, probe_status) as (client, calls):
                     hosts = await client.async_get_host_names()
-                    host = await client.async_get_host("my-server")
+                    host_states = await client.async_get_host_states()
                     services = await client.async_get_services()
                     self.assertEqual(hosts, ["my-server"])
-                    self.assertEqual(field_value(host, "name"), "my-server")
-                    self.assertEqual(field_value(host, "state"), 0)
+                    self.assertEqual(host_states, {"my-server": 0, "another-server": 2})
                     self.assertEqual(services[0]["perf_data"], "power_w=25.56;;;;")
                     await client.async_get_services()
 
@@ -224,6 +226,40 @@ class CheckmkClientTest(unittest.IsolatedAsyncioTestCase):
                     ("v1", "POST", "domain-types/service/collections/all"),
                 ],
             )
+
+    async def test_host_states_skip_unusable_names_and_keep_missing_states(self):
+        async with self.server(
+            "2.5.0p21.community",
+            host_state_records=[
+                {"extensions": {"name": "my-server"}},
+                {"extensions": {"state": 1}},
+                {"name": "   ", "state": 2},
+                {"name": 42, "state": 2},
+            ],
+        ) as (client, calls):
+            self.assertEqual(await client.async_get_host_states(), {"my-server": None})
+            self.assertEqual(
+                calls, [("v1", "GET", "version"), ("v1", "POST", HOST_PATH)]
+            )
+
+    async def test_host_state_error_does_not_prevent_collecting_services(self):
+        for status in (403, 404, 500):
+            with self.subTest(status=status):
+                async with self.server(
+                    "2.5.0p21.community", host_state_status=status
+                ) as (client, calls):
+                    with self.assertRaises(CheckmkApiError) as err:
+                        await client.async_get_host_states()
+                    self.assertEqual(err.exception.status, status)
+                    self.assertEqual(len(await client.async_get_services()), 1)
+                    self.assertEqual(
+                        calls,
+                        [
+                            ("v1", "GET", "version"),
+                            ("v1", "POST", HOST_PATH),
+                            ("v1", "POST", "domain-types/service/collections/all"),
+                        ],
+                    )
 
     async def test_rejects_an_invalid_version_response(self):
         async with self.server("unknown release") as (client, calls):

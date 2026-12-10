@@ -5,7 +5,7 @@
       "user": {
         "title": "Connexion à Checkmk",
         "description": "Renseignez les identifiants API, puis continuez pour actualiser les hôtes, services et métriques disponibles.",
-        "data": {"host": "Serveur Checkmk", "site": "Nom du site", "username": "Utilisateur API", "password": "Secret API", "protocol": "Protocole", "port": "Port", "verify_ssl": "Vérifier le certificat SSL"}
+        "data": {"host": "Serveur Checkmk", "site": "Nom du site", "username": "Utilisateur API", "password": "Secret API", "protocol": "Protocole", "port": "Port", "verify_ssl": "Vérifier le certificat SSL", "poll_interval": "Intervalle de rafraîchissement (secondes)"}
       },
       "hosts": {
         "title": "Sélection des hôtes",
@@ -33,7 +33,7 @@
       "init": {
         "title": "Actualiser la découverte Checkmk",
         "description": "Vérifiez la connexion, puis continuez pour recharger les hôtes, services et métriques depuis Checkmk.",
-        "data": {"host": "Serveur Checkmk", "site": "Nom du site", "username": "Utilisateur API", "password": "Secret API", "protocol": "Protocole", "port": "Port", "verify_ssl": "Vérifier le certificat SSL"}
+        "data": {"host": "Serveur Checkmk", "site": "Nom du site", "username": "Utilisateur API", "password": "Secret API", "protocol": "Protocole", "port": "Port", "verify_ssl": "Vérifier le certificat SSL", "poll_interval": "Intervalle de rafraîchissement (secondes)"}
       },
       "hosts": {
         "title": "Sélection des hôtes",

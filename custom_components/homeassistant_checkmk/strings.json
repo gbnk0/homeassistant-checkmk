@@ -12,7 +12,8 @@
           "password": "API secret",
           "protocol": "Protocol",
           "port": "Port",
-          "verify_ssl": "Verify SSL certificate"
+          "verify_ssl": "Verify SSL certificate",
+          "poll_interval": "Refresh interval (seconds)"
         }
       },
       "hosts": {
@@ -79,7 +80,8 @@
           "password": "API secret",
           "protocol": "Protocol",
           "port": "Port",
-          "verify_ssl": "Verify SSL certificate"
+          "verify_ssl": "Verify SSL certificate",
+          "poll_interval": "Refresh interval (seconds)"
         }
       },
       "hosts": {

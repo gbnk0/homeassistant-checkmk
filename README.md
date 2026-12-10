@@ -75,6 +75,13 @@ installation, open **Settings → Devices & services → Checkmk → Configure**
 The wizard refreshes the available hosts, services, and metrics after you submit
 the connection settings. Saving reloads the integration automatically.
 
+Set **Refresh interval (seconds)** on the connection page to choose how often
+Home Assistant reads from Checkmk. The default is 60 seconds; accepted values
+range from 15 to 3600. The integration uses one request for host states and a
+separate request for service states and metrics, rather than polling each
+host individually. A shorter interval does not change how often Checkmk runs
+its own checks.
+
 ## Entities
 
 The integration creates:

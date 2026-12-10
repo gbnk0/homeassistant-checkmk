@@ -5,7 +5,7 @@
       "user": {
         "title": "Connect to Checkmk",
         "description": "Enter the API credentials, then continue to refresh the available hosts, services, and metrics.",
-        "data": {"host": "Checkmk server", "site": "Site name", "username": "API user", "password": "API secret", "protocol": "Protocol", "port": "Port", "verify_ssl": "Verify SSL certificate"}
+        "data": {"host": "Checkmk server", "site": "Site name", "username": "API user", "password": "API secret", "protocol": "Protocol", "port": "Port", "verify_ssl": "Verify SSL certificate", "poll_interval": "Refresh interval (seconds)"}
       },
       "hosts": {
         "title": "Select hosts",
@@ -33,7 +33,7 @@
       "init": {
         "title": "Refresh Checkmk discovery",
         "description": "Check the connection settings, then continue to reload hosts, services, and metrics from Checkmk.",
-        "data": {"host": "Checkmk server", "site": "Site name", "username": "API user", "password": "API secret", "protocol": "Protocol", "port": "Port", "verify_ssl": "Verify SSL certificate"}
+        "data": {"host": "Checkmk server", "site": "Site name", "username": "API user", "password": "API secret", "protocol": "Protocol", "port": "Port", "verify_ssl": "Verify SSL certificate", "poll_interval": "Refresh interval (seconds)"}
       },
       "hosts": {
         "title": "Select hosts",

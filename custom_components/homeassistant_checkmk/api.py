@@ -107,17 +107,17 @@ class CheckmkClient:
             names.add(name)
         return sorted(names, key=str.casefold)
 
-    async def async_get_host(self, host_name: str) -> dict[str, Any] | None:
-        """Get current monitoring data for a named host."""
+    async def async_get_host_states(self) -> dict[str, int | str | None]:
+        """Get all monitored host states in one request."""
         hosts = await self._async_collection(
-            "POST",
-            "host",
-            {
-                "columns": ["name", "state"],
-                "query": {"op": "=", "left": "name", "right": host_name},
-            },
+            "POST", "host", {"columns": ["name", "state"]}
         )
-        return hosts[0] if hosts else None
+        states = {}
+        for host in hosts:
+            name = field_value(host, "name") or host.get("id")
+            if isinstance(name, str) and name.strip():
+                states.setdefault(name, field_value(host, "state"))
+        return states
 
     async def async_get_services(self) -> list[dict[str, Any]]:
         """List monitored services with their current states and performance data."""
