@@ -44,8 +44,9 @@ Open **Settings → Devices & services → Add integration → Checkmk**.
 
 For `https://monitoring.example.com/cmk/`, enter `monitoring.example.com` as the
 host, `cmk` as the site, and HTTPS with port `443`. Use a Checkmk automation
-user and its automation secret. The account needs permission to list configured
-hosts and read live host and service data.
+user and its automation secret. The account needs permission to read live host
+and service data. If it cannot access Setup or sees no configured hosts, the
+integration discovers the hosts the account can see in monitoring instead.
 
 The setup then connects to Checkmk and walks through four short pages:
 
@@ -87,6 +88,8 @@ metrics in the configuration assistant to import them.
 ## Troubleshooting
 
 - **HTTP 401 or 403:** verify the automation username, secret, and permissions.
+- **No hosts are visible:** check the site name and whether the automation user
+  can see at least one monitored host.
 - **Connection errors:** check the host, site, protocol, and port from your Home
   Assistant host.
 - **Certificate errors:** with **Verify SSL** enabled, Home Assistant must

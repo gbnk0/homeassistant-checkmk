@@ -80,16 +80,42 @@ class CheckmkClient:
         _LOGGER.debug("Using Checkmk REST API %s", self._api_version)
         return self._api_version
 
-    async def async_get_configured_hosts(self) -> list[dict[str, Any]]:
-        """List the site's configured hosts."""
-        return await self._async_collection("GET", "host_config")
+    async def async_get_host_names(self) -> list[str]:
+        """List configured hosts, or visible monitoring hosts for read-only users."""
+        # A refusal during version detection is not a host-list permission error.
+        await self.async_detect_api_version()
+        try:
+            records = await self._async_collection("GET", "host_config")
+        except CheckmkApiError as err:
+            if err.status != HTTPStatus.FORBIDDEN:
+                raise
+            records = []
+
+        if not records:
+            _LOGGER.debug(
+                "No configured hosts visible; trying Checkmk monitoring hosts"
+            )
+            records = await self._async_collection("GET", "host")
+
+        names = set()
+        for record in records:
+            name = (
+                record.get("id") or field_value(record, "name") or record.get("title")
+            )
+            if not isinstance(name, str) or not name.strip():
+                raise CheckmkResponseError("Invalid Checkmk host identifier")
+            names.add(name)
+        return sorted(names, key=str.casefold)
 
     async def async_get_host(self, host_name: str) -> dict[str, Any] | None:
         """Get current monitoring data for a named host."""
         hosts = await self._async_collection(
             "POST",
             "host",
-            {"query": {"op": "=", "left": "name", "right": host_name}},
+            {
+                "columns": ["name", "state"],
+                "query": {"op": "=", "left": "name", "right": host_name},
+            },
         )
         return hosts[0] if hosts else None
 
@@ -119,9 +145,11 @@ class CheckmkClient:
         path = f"domain-types/{resource}/collections/all"
         payload = await self._async_request(version, method, path, body)
         records = payload.get("value")
-        if not isinstance(records, list):
+        if not isinstance(records, list) or any(
+            not isinstance(record, dict) for record in records
+        ):
             raise CheckmkResponseError(f"Invalid Checkmk {resource} collection")
-        return [record for record in records if isinstance(record, dict)]
+        return records
 
     async def _async_request(
         self,

@@ -10,12 +10,26 @@ from custom_components.homeassistant_checkmk.api import (
     CheckmkApiError,
     CheckmkClient,
     CheckmkResponseError,
+    field_value,
 )
+
+HOST_CONFIG_PATH = "domain-types/host_config/collections/all"
+HOST_PATH = "domain-types/host/collections/all"
 
 
 class CheckmkClientTest(unittest.IsolatedAsyncioTestCase):
     @asynccontextmanager
-    async def server(self, software_version, v1_probe_status=200, service_status=200):
+    async def server(
+        self,
+        software_version,
+        v1_probe_status=200,
+        service_status=200,
+        *,
+        configured_payload=None,
+        configured_status=200,
+        monitoring_hosts=(),
+        monitoring_status=200,
+    ):
         calls = []
 
         async def route(request):
@@ -32,11 +46,26 @@ class CheckmkClientTest(unittest.IsolatedAsyncioTestCase):
                 return web.json_response(
                     {"versions": {"checkmk": software_version}}, status=status
                 )
-            if resource == "domain-types/host_config/collections/all":
-                return web.json_response({"value": [{"id": "my-server"}]})
-            if resource == "domain-types/host/collections/all":
-                self.assertEqual((await request.json())["query"]["right"], "my-server")
-                return web.json_response({"value": [{"extensions": {"state": 0}}]})
+            if resource == HOST_CONFIG_PATH:
+                payload = (
+                    {"value": [{"id": "my-server", "title": "Server display name"}]}
+                    if configured_payload is None
+                    else configured_payload
+                )
+                return web.json_response(payload, status=configured_status)
+            if resource == HOST_PATH:
+                if request.method == "GET":
+                    return web.json_response(
+                        {"value": monitoring_hosts}, status=monitoring_status
+                    )
+                body = await request.json()
+                self.assertEqual(body["query"]["right"], "my-server")
+                # Checkmk only sends host attributes listed in the request.
+                fields = {"name": "my-server", "state": 0}
+                extensions = {
+                    key: fields[key] for key in body.get("columns", []) if key in fields
+                }
+                return web.json_response({"value": [{"extensions": extensions}]})
             self.assertIn("perf_data", (await request.json())["columns"])
             return web.json_response(
                 {
@@ -72,11 +101,12 @@ class CheckmkClientTest(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(software=software, v1_probe_status=probe_status):
                 async with self.server(software, probe_status) as (client, calls):
-                    hosts = await client.async_get_configured_hosts()
+                    hosts = await client.async_get_host_names()
                     host = await client.async_get_host("my-server")
                     services = await client.async_get_services()
-                    self.assertEqual(hosts, [{"id": "my-server"}])
-                    self.assertEqual(host, {"extensions": {"state": 0}})
+                    self.assertEqual(hosts, ["my-server"])
+                    self.assertEqual(field_value(host, "name"), "my-server")
+                    self.assertEqual(field_value(host, "state"), 0)
                     self.assertEqual(services[0]["perf_data"], "power_w=25.56;;;;")
                     await client.async_get_services()
 
@@ -87,16 +117,87 @@ class CheckmkClientTest(unittest.IsolatedAsyncioTestCase):
                         calls,
                         probes
                         + [
-                            (
-                                expected,
-                                "GET",
-                                "domain-types/host_config/collections/all",
-                            ),
-                            (expected, "POST", "domain-types/host/collections/all"),
+                            (expected, "GET", HOST_CONFIG_PATH),
+                            (expected, "POST", HOST_PATH),
                             (expected, "POST", "domain-types/service/collections/all"),
                             (expected, "POST", "domain-types/service/collections/all"),
                         ],
                     )
+
+    async def test_empty_or_forbidden_configured_hosts_use_monitoring_hosts(self):
+        for software, api in (("2.4.0p35.cre", "1.0"), ("2.5.0p21.community", "v1")):
+            for status in (200, 403):
+                with self.subTest(api=api, configured_status=status):
+                    async with self.server(
+                        software,
+                        configured_payload={"value": []},
+                        configured_status=status,
+                        monitoring_hosts=[
+                            {"id": "my-server", "title": "Server display name"},
+                            {"extensions": {"name": "another-server"}},
+                            {"name": "my-server"},
+                        ],
+                    ) as (client, calls):
+                        self.assertEqual(
+                            await client.async_get_host_names(),
+                            ["another-server", "my-server"],
+                        )
+                        self.assertEqual(
+                            calls[-2:],
+                            [(api, "GET", HOST_CONFIG_PATH), (api, "GET", HOST_PATH)],
+                        )
+
+    async def test_no_visible_hosts_is_an_empty_list(self):
+        async with self.server(
+            "2.5.0p21.community", configured_payload={"value": []}
+        ) as (client, calls):
+            self.assertEqual(await client.async_get_host_names(), [])
+            self.assertEqual(calls[-1], ("v1", "GET", HOST_PATH))
+
+    async def test_host_discovery_does_not_hide_auth_or_server_errors(self):
+        for status in (401, 404, 500):
+            with self.subTest(status=status):
+                async with self.server(
+                    "2.5.0p21.community", configured_status=status
+                ) as (client, calls):
+                    with self.assertRaises(CheckmkApiError) as err:
+                        await client.async_get_host_names()
+                    self.assertEqual(err.exception.status, status)
+                    self.assertEqual(
+                        calls,
+                        [("v1", "GET", "version"), ("v1", "GET", HOST_CONFIG_PATH)],
+                    )
+
+    async def test_host_discovery_does_not_retry_a_forbidden_version_probe(self):
+        async with self.server("2.5.0p21.community", 403) as (client, calls):
+            with self.assertRaises(CheckmkApiError) as err:
+                await client.async_get_host_names()
+            self.assertEqual(err.exception.status, 403)
+            self.assertEqual(calls, [("v1", "GET", "version")])
+
+    async def test_malformed_hosts_are_not_treated_as_an_empty_list(self):
+        for payload in ({}, {"value": [None]}, {"value": [{"id": " "}]}):
+            with self.subTest(payload=payload):
+                async with self.server(
+                    "2.5.0p21.community", configured_payload=payload
+                ) as (client, calls):
+                    with self.assertRaises(CheckmkResponseError):
+                        await client.async_get_host_names()
+                    self.assertEqual(
+                        calls,
+                        [("v1", "GET", "version"), ("v1", "GET", HOST_CONFIG_PATH)],
+                    )
+
+    async def test_monitoring_host_access_error_is_not_an_empty_list(self):
+        async with self.server(
+            "2.5.0p21.community",
+            configured_status=403,
+            monitoring_status=403,
+        ) as (client, calls):
+            with self.assertRaises(CheckmkApiError) as err:
+                await client.async_get_host_names()
+            self.assertEqual(err.exception.status, 403)
+            self.assertEqual(calls[-1], ("v1", "GET", HOST_PATH))
 
     async def test_does_not_fall_back_on_auth_or_server_errors(self):
         for status in (401, 403, 500):
