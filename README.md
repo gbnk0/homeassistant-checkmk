@@ -10,8 +10,7 @@ status, and performance metrics into your dashboards and automations.
 
 <!-- ha-marketplace:exclude-start -->
 
-[![Open Checkmk in the Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=gbnk0&repository=homeassistant-checkmk&category=integration)
-[![Open Checkmk in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=gbnk0&repository=homeassistant-checkmk&category=integration)
+[![Open Checkmk in the Home Assistant Marketplace or HACS](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=gbnk0&repository=homeassistant-checkmk&category=integration)
 
 <!-- ha-marketplace:exclude-end -->
 
